@@ -46,9 +46,8 @@ tr: {from:'tr', to:'fr', rec:'tr-TR', say:'fr-FR', out:'trTxt'},
 fr: {from:'fr', to:'tr', rec:'fr-FR', say:'tr-TR', out:'frTxt'}
 };
 const MSG = {
-listen: {tr:'Dinliyorum…', fr:'J’écoute…'},
+listen: {tr:'Konuşun… bitince tekrar basın', fr:'Parlez… réappuyez pour traduire'},
 wait: {tr:'Çeviriyorum…', fr:'Je traduis…'},
-nothing: {tr:'Anlamadım, tekrar basın', fr:'Pas compris, réappuyez'},
 netErr: {tr:'İnternet yok', fr:'Pas d’internet'},
 noRec: {tr:'Chrome ile açın', fr:'Ouvrir avec Chrome'},
 noMic: {tr:'Mikrofon kapalı', fr:'Micro bloqué : ouvrir le lien dans Chrome'},
@@ -97,50 +96,70 @@ u.onend = u.onerror = res;
 TTS.speak(u);
 });
 }
+const MAX_MS = 120000;
+let parts = [], cur = '', stopping = false, startedAt = 0, translating = false, session = 0;
 function start(key){
 const p = PAIRS[key];
-if (TTS) TTS.cancel();
-if (rec) { const same = busy === key; rec.abort(); rec = null; setState(null); busy = null; if (same) return; }
 if (!SR) { show(key, MSG.noRec[p.from]); return; }
-rec = new SR();
-rec.lang = p.rec;
-rec.interimResults = true;
-rec.continuous = false;
-rec.maxAlternatives = 1;
-busy = key;
-let finalText = '';
-let errMsg = null;
+if (busy === key && !translating) { stopping = true; if (rec) { try { rec.stop(); } catch(e){ finalize(key); } } else finalize(key); return; }
+if (busy && busy !== key && !translating) return;
+if (TTS) TTS.cancel();
+translating = false;
+session++; busy = key; parts = []; cur = ''; stopping = false; startedAt = Date.now();
 setState(key);
 show(key, MSG.listen[p.from]);
-rec.onresult = e => {
+listen(key);
+}
+function current(){ return (parts.join(' ') + ' ' + cur).trim(); }
+function finish(key, msg){ setState(null); busy = null; rec = null; translating = false; if (msg) show(key, msg); }
+function listen(key){
+const p = PAIRS[key];
+const r = new SR();
+rec = r;
+r.lang = p.rec;
+r.interimResults = true;
+r.continuous = false;
+r.maxAlternatives = 1;
+let fatal = null;
+r.onresult = e => {
 let t = '';
-for (const r of e.results) t += r[0].transcript;
-finalText = t;
-show(key, t);
+for (const x of e.results) t += x[0].transcript;
+cur = t;
+show(key, current());
 };
-const guard = setTimeout(() => { if (rec && busy === key && !finalText) { errMsg = MSG.timeout[p.from]; try { rec.abort(); } catch(e){} } }, 10000);
-rec.onerror = e => {
-if (e.error === 'network') errMsg = MSG.netErr[p.from];
-else if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') errMsg = MSG.noMic[p.from];
-else if (e.error === 'no-speech') errMsg = MSG.nothing[p.from];
+r.onerror = e => {
+if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') fatal = MSG.noMic[p.from];
+else if (e.error === 'network') fatal = MSG.netErr[p.from];
 };
-rec.onend = async () => {
-clearTimeout(guard);
+r.onend = () => {
+if (rec !== r || busy !== key) return;
 rec = null;
-if (busy !== key) return;
-if (errMsg && !finalText.trim()) { setState(null); busy = null; show(key, errMsg); return; }
-if (!finalText.trim()) { setState(null); busy = null; show(key, MSG.nothing[p.from]); return; }
+if (cur.trim()) parts.push(cur.trim());
+cur = '';
+if (fatal) return finish(key, fatal);
+if (stopping || Date.now() - startedAt > MAX_MS) return finalize(key);
+setTimeout(() => { if (busy === key && !stopping && !rec) listen(key); else if (busy === key && stopping && !rec) finalize(key); }, 100);
+};
+try { r.start(); } catch(e) { rec = null; finish(key, MSG.noMic[p.from]); }
+}
+async function finalize(key){
+if (busy !== key || translating) return;
+const p = PAIRS[key];
+const text = current(), id = session;
+rec = null; stopping = false;
+if (!text) return finish(key, MSG.timeout[p.from]);
+translating = true;
 show(key, MSG.wait[p.from]);
 try {
-const out = await translate(finalText, p.from, p.to);
+const out = await translate(text, p.from, p.to);
+if (id !== session) return;
 show(key, out);
 await speak(out, p.say);
 } catch(err) {
+if (id !== session) return;
 show(key, MSG.netErr[p.from]);
 }
-setState(null); busy = null;
-};
-try { rec.start(); } catch(e) { clearTimeout(guard); rec = null; setState(null); busy = null; show(key, MSG.noMic[p.from]); }
+if (id === session) { setState(null); busy = null; translating = false; }
 }
 let framed = false; try { framed = window.top !== window; } catch(e) { framed = true; }
 if (!window.isSecureContext || location.protocol !== 'https:' || framed) {
