@@ -52,7 +52,8 @@ wait: {tr:'Çeviriyorum…', fr:'Je traduis…'},
 netErr: {tr:'İnternet yok, tekrar deneyin', fr:'Pas d’internet, réessayez'},
 noMic: {tr:'Mikrofon kapalı', fr:'Micro bloqué : autoriser le micro dans Chrome'},
 nothing: {tr:'Ses yok, tekrar basın', fr:'Rien entendu, réappuyez'},
-relay: {tr:'Hata, tekrar deneyin', fr:'Erreur du relais (clé Google ?)'}
+relay: {tr:'Hata, tekrar deneyin', fr:'Erreur du relais (clé Google ?)'},
+limit: {tr:'Bu ay limit doldu', fr:'Limite du mois atteinte'}
 };
 const $ = id => document.getElementById(id);
 const TTS = window.speechSynthesis || null;
@@ -74,6 +75,7 @@ async function transcribe(blob, lang){
 const r = await fetch(RELAY + '?lang=' + lang, { method:'POST', body: blob, headers: {'Content-Type': blob.type || 'audio/webm'} });
 if (!r.ok) { const e = new Error('relay'); e.relay = true; throw e; }
 const d = await r.json();
+if (d.limit) { const e = new Error('limit'); e.limit = true; throw e; }
 return (d.text || '').trim();
 }
 async function translate(text, from, to){
@@ -158,7 +160,7 @@ show(key, out);
 await speak(out, p.say);
 } catch(e) {
 if (id !== session) return;
-show(key, e && e.relay ? MSG.relay[p.from] : MSG.netErr[p.from]);
+show(key, e && e.limit ? MSG.limit[p.from] : e && e.relay ? MSG.relay[p.from] : MSG.netErr[p.from]);
 }
 if (id === session) done();
 }
