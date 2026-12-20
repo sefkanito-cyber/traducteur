@@ -12,14 +12,17 @@ html,body{height:100%;background:#000;font-family:system-ui,-apple-system,Roboto
 main{height:100%;display:flex;flex-direction:column;gap:8px;padding:8px}
 button{flex:1;border:0;border-radius:28px;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:pointer;transition:transform .1s,opacity .2s}
 button:active{transform:scale(.97)}
-#tr{background:#d81e2c}
-#fr{background:#1f4fd8}
+button{position:relative;overflow:hidden;background-size:cover;background-position:center 30%;background-repeat:no-repeat}
+#tr{background-color:#d81e2c;background-image:url(maman.jpg)}
+#fr{background-color:#1f4fd8;background-image:url(moi.jpg)}
+button .flag,button .big,button .mic{display:none}
 .flag{font-size:72px;line-height:1}
 .big{font-size:40px;font-weight:800;letter-spacing:.5px}
 .mic{width:64px;height:64px}
-.txt{font-size:20px;font-weight:500;opacity:.95;max-width:92%;text-align:center;min-height:1.3em;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
-button.on{animation:pulse 1s ease-in-out infinite;box-shadow:0 0 0 8px #fff inset}
+.txt{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:rgba(0,0,0,.62);font-size:20px;font-weight:500;opacity:.95;max-width:100%;text-align:center;min-height:1.3em;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+button.on{animation:pulse 1s ease-in-out infinite;box-shadow:0 0 0 10px #fff inset}
 button.dim{opacity:.35}
+.txt:empty{display:none}
 @keyframes pulse{50%{transform:scale(.96)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
