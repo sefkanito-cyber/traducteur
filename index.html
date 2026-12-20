@@ -109,6 +109,18 @@ setState(key);
 show(key, MSG.listen[p.from]);
 listen(key);
 }
+function merge(results){
+let acc = '';
+for (const x of results) {
+const t = (x[0].transcript || '').trim();
+if (!t) continue;
+const a = acc.toLowerCase(), b = t.toLowerCase();
+if (!acc || b.startsWith(a)) acc = t;
+else if (a.endsWith(b) || a.includes(b)) continue;
+else acc += ' ' + t;
+}
+return acc;
+}
 function current(){ return (parts.join(' ') + ' ' + cur).trim(); }
 function finish(key, msg){ setState(null); busy = null; rec = null; translating = false; if (msg) show(key, msg); }
 function listen(key){
@@ -117,13 +129,11 @@ const r = new SR();
 rec = r;
 r.lang = p.rec;
 r.interimResults = true;
-r.continuous = false;
+r.continuous = true;
 r.maxAlternatives = 1;
 let fatal = null;
 r.onresult = e => {
-let t = '';
-for (const x of e.results) t += x[0].transcript;
-cur = t;
+cur = merge(e.results);
 show(key, current());
 };
 r.onerror = e => {
@@ -137,7 +147,7 @@ if (cur.trim()) parts.push(cur.trim());
 cur = '';
 if (fatal) return finish(key, fatal);
 if (stopping || Date.now() - startedAt > MAX_MS) return finalize(key);
-setTimeout(() => { if (busy === key && !stopping && !rec) listen(key); else if (busy === key && stopping && !rec) finalize(key); }, 100);
+setTimeout(() => { if (busy === key && !stopping && !rec) listen(key); else if (busy === key && stopping && !rec) finalize(key); }, 50);
 };
 try { r.start(); } catch(e) { rec = null; finish(key, MSG.noMic[p.from]); }
 }
