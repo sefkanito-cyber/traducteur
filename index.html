@@ -17,7 +17,7 @@ button:active{transform:scale(.97)}
 .flag{font-size:72px;line-height:1}
 .big{font-size:40px;font-weight:800;letter-spacing:.5px}
 .mic{width:64px;height:64px}
-.txt{font-size:20px;font-weight:500;opacity:.95;max-width:92%;text-align:center;min-height:1.3em;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.txt{font-size:20px;font-weight:500;opacity:.95;max-width:92%;text-align:center;min-height:1.3em;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 button.on{animation:pulse 1s ease-in-out infinite;box-shadow:0 0 0 8px #fff inset}
 button.dim{opacity:.35}
 @keyframes pulse{50%{transform:scale(.96)}}
@@ -27,7 +27,6 @@ button.dim{opacity:.35}
 <body>
 <main>
 <button id="tr" aria-label="Türkçe konuş">
-<!-- drapeau turc retiré -->
 <svg class="mic" viewBox="0 0 24 24" fill="#fff"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>
 <span class="big">TÜRKÇE</span>
 <span class="txt" id="trTxt"></span>
@@ -41,31 +40,41 @@ button.dim{opacity:.35}
 </main>
 <script>
 {
+const RELAY = 'https://traducteur.sefkanito.workers.dev/';
+const MAX_MS = 120000;
 const PAIRS = {
-tr: {from:'tr', to:'fr', rec:'tr-TR', say:'fr-FR', out:'trTxt'},
-fr: {from:'fr', to:'tr', rec:'fr-FR', say:'tr-TR', out:'frTxt'}
+tr: {from:'tr', to:'fr', say:'fr-FR', out:'trTxt'},
+fr: {from:'fr', to:'tr', say:'tr-TR', out:'frTxt'}
 };
 const MSG = {
 listen: {tr:'Konuşun… bitince tekrar basın', fr:'Parlez… réappuyez pour traduire'},
 wait: {tr:'Çeviriyorum…', fr:'Je traduis…'},
-netErr: {tr:'İnternet yok', fr:'Pas d’internet'},
-noRec: {tr:'Chrome ile açın', fr:'Ouvrir avec Chrome'},
-noMic: {tr:'Mikrofon kapalı', fr:'Micro bloqué : ouvrir le lien dans Chrome'},
-timeout: {tr:'Ses yok, tekrar basın', fr:'Rien entendu, réappuyez'}
+netErr: {tr:'İnternet yok, tekrar deneyin', fr:'Pas d’internet, réessayez'},
+noMic: {tr:'Mikrofon kapalı', fr:'Micro bloqué : autoriser le micro dans Chrome'},
+nothing: {tr:'Ses yok, tekrar basın', fr:'Rien entendu, réappuyez'},
+relay: {tr:'Hata, tekrar deneyin', fr:'Erreur du relais (clé Groq ?)'}
 };
 const $ = id => document.getElementById(id);
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, busy = null, voices = [];
 const TTS = window.speechSynthesis || null;
+let voices = [];
 const loadVoices = () => { try { voices = TTS ? TTS.getVoices() : []; } catch(e) { voices = []; } };
 loadVoices();
 if (TTS) TTS.onvoiceschanged = loadVoices;
+let busy = null, recording = false, recorder = null, stream = null, chunks = [], timer = null, session = 0;
 function show(key, text){ $(PAIRS[key].out).textContent = text; }
 function setState(key){
 for (const k of ['tr','fr']){
 $(k).classList.toggle('on', k === key);
 $(k).classList.toggle('dim', !!key && k !== key);
 }
+}
+function done(){ setState(null); busy = null; recording = false; }
+function releaseMic(){ try { stream && stream.getTracks().forEach(t => t.stop()); } catch(e){} stream = null; }
+async function transcribe(blob, lang){
+const r = await fetch(RELAY + '?lang=' + lang, { method:'POST', body: blob, headers: {'Content-Type': blob.type || 'audio/webm'} });
+if (!r.ok) { const e = new Error('relay'); e.relay = true; throw e; }
+const d = await r.json();
+return (d.text || '').trim();
 }
 async function translate(text, from, to){
 try {
@@ -96,70 +105,62 @@ u.onend = u.onerror = res;
 TTS.speak(u);
 });
 }
-const MAX_MS = 120000;
-let parts = [], cur = '', stopping = false, startedAt = 0, translating = false, session = 0;
-function start(key){
+async function start(key){
 const p = PAIRS[key];
-if (!SR) { show(key, MSG.noRec[p.from]); return; }
-if (busy === key && !translating) { stopping = true; if (rec) { try { rec.stop(); } catch(e){ finalize(key); } } else finalize(key); return; }
-if (busy && busy !== key && !translating) return;
+if (busy === key && recording) { stop(); return; }
+if (busy && recording) return;
 if (TTS) TTS.cancel();
-translating = false;
-session++; busy = key; parts = []; cur = ''; stopping = false; startedAt = Date.now();
+const id = ++session;
+busy = key; recording = true; chunks = [];
 setState(key);
 show(key, MSG.listen[p.from]);
-listen(key);
+try {
+stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+} catch(e) {
+if (id === session) { done(); show(key, MSG.noMic[p.from]); }
+return;
 }
-function current(){ return (parts.join(' ') + ' ' + cur).trim(); }
-function finish(key, msg){ setState(null); busy = null; rec = null; translating = false; if (msg) show(key, msg); }
-function listen(key){
-const p = PAIRS[key];
-const r = new SR();
-rec = r;
-r.lang = p.rec;
-r.interimResults = true;
-r.continuous = false;
-r.maxAlternatives = 1;
-let fatal = null;
-r.onresult = e => {
-let t = '';
-for (const x of e.results) t += x[0].transcript;
-cur = t;
-show(key, current());
-};
-r.onerror = e => {
-if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') fatal = MSG.noMic[p.from];
-else if (e.error === 'network') fatal = MSG.netErr[p.from];
-};
-r.onend = () => {
-if (rec !== r || busy !== key) return;
-rec = null;
-if (cur.trim()) parts.push(cur.trim());
-cur = '';
-if (fatal) return finish(key, fatal);
-if (stopping || Date.now() - startedAt > MAX_MS) return finalize(key);
-setTimeout(() => { if (busy === key && !stopping && !rec) listen(key); else if (busy === key && stopping && !rec) finalize(key); }, 100);
-};
-try { r.start(); } catch(e) { rec = null; finish(key, MSG.noMic[p.from]); }
+if (id !== session || !recording) { releaseMic(); return; }
+const type = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+try { recorder = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream); }
+catch(e) { releaseMic(); done(); show(key, MSG.noMic[p.from]); return; }
+recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+recorder.onstop = () => finish(key, id, recorder.mimeType || type || 'audio/webm');
+recorder.start(1000);
+const t0 = Date.now();
+timer = setInterval(() => {
+const s = Math.floor((Date.now() - t0) / 1000);
+show(key, MSG.listen[p.from] + '  ' + Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'));
+if (Date.now() - t0 > MAX_MS) stop();
+}, 500);
 }
-async function finalize(key){
-if (busy !== key || translating) return;
+function stop(){
+clearInterval(timer);
+recording = false;
+try { if (recorder && recorder.state !== 'inactive') recorder.stop(); else if (busy) finish(busy, session, 'audio/webm'); } catch(e) { if (busy) finish(busy, session, 'audio/webm'); }
+}
+async function finish(key, id, type){
+releaseMic();
+if (id !== session) return;
 const p = PAIRS[key];
-const text = current(), id = session;
-rec = null; stopping = false;
-if (!text) return finish(key, MSG.timeout[p.from]);
-translating = true;
+const blob = new Blob(chunks, { type: type.split(';')[0] });
+chunks = [];
+if (blob.size < 1000) { done(); show(key, MSG.nothing[p.from]); return; }
 show(key, MSG.wait[p.from]);
 try {
+const text = await transcribe(blob, p.from);
+if (id !== session) return;
+if (!text) { done(); show(key, MSG.nothing[p.from]); return; }
+show(key, text);
 const out = await translate(text, p.from, p.to);
 if (id !== session) return;
 show(key, out);
 await speak(out, p.say);
-} catch(err) {
+} catch(e) {
 if (id !== session) return;
-show(key, MSG.netErr[p.from]);
+show(key, e && e.relay ? MSG.relay[p.from] : MSG.netErr[p.from]);
 }
-if (id === session) { setState(null); busy = null; translating = false; }
+if (id === session) done();
 }
 let framed = false; try { framed = window.top !== window; } catch(e) { framed = true; }
 if (!window.isSecureContext || location.protocol !== 'https:' || framed) {
