@@ -41,7 +41,7 @@ button.dim{opacity:.35}
 <script>
 {
 const RELAY = 'https://traducteur.sefkanito.workers.dev/';
-const MAX_MS = 120000;
+const MAX_MS = 55000;
 const PAIRS = {
 tr: {from:'tr', to:'fr', say:'fr-FR', out:'trTxt'},
 fr: {from:'fr', to:'tr', say:'tr-TR', out:'frTxt'}
@@ -52,7 +52,7 @@ wait: {tr:'Çeviriyorum…', fr:'Je traduis…'},
 netErr: {tr:'İnternet yok, tekrar deneyin', fr:'Pas d’internet, réessayez'},
 noMic: {tr:'Mikrofon kapalı', fr:'Micro bloqué : autoriser le micro dans Chrome'},
 nothing: {tr:'Ses yok, tekrar basın', fr:'Rien entendu, réappuyez'},
-relay: {tr:'Hata, tekrar deneyin', fr:'Erreur du relais (clé Groq ?)'}
+relay: {tr:'Hata, tekrar deneyin', fr:'Erreur du relais (clé Google ?)'}
 };
 const $ = id => document.getElementById(id);
 const TTS = window.speechSynthesis || null;
@@ -130,7 +130,7 @@ recorder.start(1000);
 const t0 = Date.now();
 timer = setInterval(() => {
 const s = Math.floor((Date.now() - t0) / 1000);
-show(key, MSG.listen[p.from] + '  ' + Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'));
+show(key, MSG.listen[p.from] + ' ' + Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'));
 if (Date.now() - t0 > MAX_MS) stop();
 }, 500);
 }
